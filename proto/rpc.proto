@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package rpc;
+
+message RpcRequest {
+  uint32 id = 1;
+  string call = 2;
+  optional bytes data = 3;
+}
+
+message RpcResponse {
+  uint32 id = 1;
+  oneof respnse {
+    RpcSuccess success = 21;
+    RpcError error = 22;
+  }
+}
+
+message RpcSuccess {
+  bytes data = 1;
+}
+
+message RpcError {
+  uint32 code = 1;
+  string message = 2;
+}

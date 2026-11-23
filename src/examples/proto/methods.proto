@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package methods;
+
+message SomeArgs {
+  string to = 1;
+}
+
+message SomeResp {
+  string from = 1;
+}
