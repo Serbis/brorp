@@ -1,5 +1,4 @@
-use crate::prelude::*;
-use crate::cobs;
+use crate::{prelude::*, transport::cobs};
 
 
 /// Instrument indented for fully encapsulate binary and protobuf logic of rpc

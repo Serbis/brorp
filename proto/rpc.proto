@@ -17,7 +17,7 @@ message RpcResponse {
 }
 
 message RpcSuccess {
-  bytes data = 1;
+  optional bytes data = 1;
 }
 
 message RpcError {

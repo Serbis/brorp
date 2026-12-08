@@ -7,3 +7,4 @@ Future development will include the following enhancements:
 - Event transmission
 - Transmission of reactive streams (asynchronous/time-decoupled streams)
 - Transitioning the Embassy-based code to utilize a heap-based Allocator Pool (via the Allocator API)
+- Remove dependency from critical_section on PC

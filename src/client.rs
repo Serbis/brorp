@@ -1,18 +1,18 @@
-use crate::prelude::*;
+use crate::{port::rand::Rand, prelude::*, transport::packetizer::Packetizer};
 use async_channel::Receiver;
 use bon::bon;
 use prost::Message;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 #[cfg(feature = "embassy")]
 use embassy_futures::select::{select};
-use crate::{frontend::client_frontend::ClientFrontend, packetizer::Packetizer, proto::rpc::{RpcRequest, RpcResponse, rpc_response}, server::StashEnvelope, transport::{connection::{ReadHalf, WriteHalf}, connector::Connector}};
-use rand::Rng;
+use crate::{frontend::client_frontend::ClientFrontend, proto::rpc::{RpcRequest, RpcResponse, rpc_response}, server::StashEnvelope, transport::{connection::{ReadHalf, WriteHalf}, connector::Connector}};
 
 type AwaitersMap = Arc<Mutex<CriticalSectionRawMutex, HashMap<u32, async_oneshot::Sender<rpc_response::Respnse>>>>;
 type Stash = Receiver<StashEnvelope>;
 type ConnectorType = Arc<dyn Connector>;
 type ReadHalfType = Box<dyn ReadHalf>;
 type WriteHalfType = Box<dyn WriteHalf>;
+type RandType = Arc<dyn Rand>;
 
 pub struct Client {}
 
@@ -45,7 +45,9 @@ impl Client {
     connector: Arc<dyn Connector>,
     client_frontend: &mut dyn ClientFrontend,
     #[cfg(feature = "embassy")]
-    spawner: &embassy_executor::Spawner
+    spawner: &embassy_executor::Spawner,
+    #[cfg(feature = "embassy")]
+    rand: Option<Arc<dyn Rand>>,
   ) -> Self {
     let (stash_sender, stash_receiver) = async_channel::bounded(128);
     let awaiters_map = Arc::new(Mutex::new(HashMap::new()));
@@ -53,15 +55,22 @@ impl Client {
 
     client_frontend.set_stash(stash_sender);
 
+
     #[cfg(feature = "tokio")]
     {
-      tokio::spawn(connect_task(connector, awaiters_map.clone(), stash_receiver));
+      use crate::std_rand::StdRand;
+
+      let rand = Arc::new(StdRand {});
+      tokio::spawn(connect_task(connector, awaiters_map.clone(), stash_receiver, rand));
       tokio::spawn(awaiter_clean_task(awaiters_map));
     }
 
     #[cfg(feature = "embassy")]
     {
-      spawner.spawn(connect_task(connector, awaiters_map.clone(), stash_receiver).unwrap());
+      if rand.is_none() {
+        panic!("You must define source of entropy (rand)");
+      }
+      spawner.spawn(connect_task(connector, awaiters_map.clone(), stash_receiver, rand.unwrap()).unwrap());
       spawner.spawn(awaiter_clean_task(awaiters_map).unwrap());
     }
 
@@ -73,7 +82,7 @@ impl Client {
 /// establishes with him connection, launches read and write subtasks and then
 /// monitors its state if it fails, then tries to recreate it
 #[cfg_attr(feature = "embassy", embassy_executor::task)]
-async fn connect_task(connector: ConnectorType, awaiters: AwaitersMap, stash: Stash) {
+async fn connect_task(connector: ConnectorType, awaiters: AwaitersMap, stash: Stash, rand: RandType) {
   loop {
     match connector.connect().await {
       Ok(nc) => {
@@ -83,13 +92,13 @@ async fn connect_task(connector: ConnectorType, awaiters: AwaitersMap, stash: St
         #[cfg(feature = "tokio")]
         tokio::select! {
             _ = read(rh, awaiters.clone()) => {}
-            _ = write(stash.clone(), wh, awaiters.clone()) => {}
+            _ = write(stash.clone(), wh, awaiters.clone(), rand.clone()) => {}
         };
 
         #[cfg(feature = "embassy")]
           select(
           read(rh, awaiters.clone()),
-          write(stash.clone(), wh, awaiters.clone())
+          write(stash.clone(), wh, awaiters.clone(), rand.clone())
         ).await;
       },
       Err(e) => {
@@ -148,13 +157,13 @@ async fn read(mut read_half: ReadHalfType, awaiters: AwaitersMap) {
 /// requests destined for the server. Upon receiving a request, it encodes 
 /// it and sends it to the server, while storing a future that awaits the 
 /// response.
-async fn write(stash: Stash, mut write_half: WriteHalfType, awaiters: AwaitersMap) {
+async fn write(stash: Stash, mut write_half: WriteHalfType, awaiters: AwaitersMap, rand: RandType) {
   let packetizer = Packetizer::new();
 
   loop {
     match stash.recv().await {
       Ok(evnvelope) => {
-        let id = rand::rng().next_u32();
+        let id = rand.get_u32();
 
         let request = RpcRequest {
           id: id,

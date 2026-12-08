@@ -8,7 +8,7 @@ use crate::{proto::rpc::rpc_response::Respnse, server::StashEnvelope};
 #[derive(Debug)]
 pub enum CallRespnse<R> {
   /// Successful result returns the response body
-  Success(R),
+  Success(Option<R>),
 
   /// Business-level error on the receiving side (for example an invalid method
   /// argument)
@@ -96,14 +96,19 @@ pub trait ClientFrontend {
         Ok(Ok(response)) => {
           match response {
             Respnse::Success(success) => {
-              match Resp::decode(&success.data[..]) {
-                Ok(response) => {
-                  CallRespnse::Success(response)
-                },
-                Err(e) => {
-                  CallRespnse::InternalError(e.into())
-                },
+              if success.data.is_some() {
+                match Resp::decode(&success.data.unwrap()[..]) {
+                  Ok(response) => {
+                    CallRespnse::Success(Some(response))
+                  },
+                  Err(e) => {
+                    CallRespnse::InternalError(e.into())
+                  },
+                }
+              } else {
+                CallRespnse::Success(None)
               }
+              
             },
             Respnse::Error(error) => {
               CallRespnse::BusinessError(error.code, error.message)

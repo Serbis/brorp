@@ -24,11 +24,11 @@ pub mod prelude {
 
 pub mod transport;
 pub mod server;
-pub mod packetizer;
-pub mod cobs;
 pub mod client;
 pub mod frontend;
 pub mod proto;
+pub mod port;
+pub mod std_rand;
 
 pub(crate) mod logging {
     #[cfg(feature = "defmt")]
